@@ -1,0 +1,127 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum LeadStatus {
+  NEW
+  INTERESTED
+  FOLLOW_UP
+  CLOSED
+  NOT_INTERESTED
+}
+
+enum CampaignStatus {
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum MsgStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Agent {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  waSessionId  String?
+  dailyLimit   Int      @default(150)
+  minDelaySec  Int      @default(15)
+  maxDelaySec  Int      @default(40)
+  optOutFooter Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  groups    Group[]
+  customers Customer[]
+  templates Template[]
+  campaigns Campaign[]
+}
+
+model Group {
+  id        String     @id @default(cuid())
+  agentId   String
+  name      String
+  createdAt DateTime   @default(now())
+  agent     Agent      @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  customers Customer[]
+
+  @@unique([agentId, name])
+}
+
+model Customer {
+  id           String     @id @default(cuid())
+  agentId      String
+  groupId      String?
+  name         String
+  phone        String // digits only with country code, e.g. 919876543210
+  offer        String?
+  extra        Json?
+  status       LeadStatus @default(NEW)
+  notes        String?    @db.Text
+  followUpAt   DateTime?
+  optedOut     Boolean    @default(false)
+  lastSentAt   DateTime?
+  lastReplyAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  agent    Agent             @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  group    Group?            @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  messages CampaignMessage[]
+
+  @@unique([agentId, phone])
+  @@index([agentId, status])
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  agentId   String
+  name      String
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id          String         @id @default(cuid())
+  agentId     String
+  name        String
+  body        String         @db.Text
+  groupId     String?
+  status      CampaignStatus @default(RUNNING)
+  total       Int            @default(0)
+  sent        Int            @default(0)
+  failed      Int            @default(0)
+  createdAt   DateTime       @default(now())
+  completedAt DateTime?
+  agent       Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  messages    CampaignMessage[]
+
+  @@index([agentId, createdAt])
+}
+
+model CampaignMessage {
+  id         String    @id @default(cuid())
+  campaignId String
+  customerId String
+  phone      String
+  text       String    @db.Text
+  status     MsgStatus @default(PENDING)
+  error      String?   @db.Text
+  sentAt     DateTime?
+  campaign   Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer   Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+}
